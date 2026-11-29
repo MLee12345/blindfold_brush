@@ -21,6 +21,7 @@ let roundTimer = null;
 let selectedTool = "pen";
 let selectedColor = "#ef4444";
 let canUseDrawingTools = false;
+let showArtistGrid = false;
 let drawingChangeHandler = null;
 let remoteDrawingDataUrl = null;
 
@@ -74,28 +75,28 @@ function drawGrid() {
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / Math.max(1, rect.width);
   const scaleY = canvas.height / Math.max(1, rect.height);
-  const horizontalStep = gridPixelSize * scaleX;
-  const verticalStep = gridPixelSize * scaleY;
+  const columns = Math.max(1, Math.round(rect.width / gridPixelSize));
+  const rows = Math.max(1, Math.round(rect.height / gridPixelSize));
 
   context.save();
   context.strokeStyle = "#d5deea";
   context.lineWidth = Math.max(1, Math.min(scaleX, scaleY));
   context.globalAlpha = 0.72;
+  context.beginPath();
 
-  for (let x = horizontalStep; x < canvas.width; x += horizontalStep) {
-    context.beginPath();
+  for (let column = 1; column < columns; column += 1) {
+    const x = column * canvas.width / columns;
     context.moveTo(x, 0);
     context.lineTo(x, canvas.height);
-    context.stroke();
   }
 
-  for (let y = verticalStep; y < canvas.height; y += verticalStep) {
-    context.beginPath();
+  for (let row = 1; row < rows; row += 1) {
+    const y = row * canvas.height / rows;
     context.moveTo(0, y);
     context.lineTo(canvas.width, y);
-    context.stroke();
   }
 
+  context.stroke();
   context.restore();
 }
 
@@ -138,7 +139,7 @@ function renderCanvasView() {
     return;
   }
 
-  if (canUseDrawingTools) {
+  if (showArtistGrid) {
     drawGrid();
     drawCursor();
     return;
@@ -169,6 +170,7 @@ function startRound() {
 }
 
 function prepareRound() {
+  remoteDrawingDataUrl = null;
   window.clearTimeout(roundTimer);
   roundTimer = null;
   undoStack.length = 0;
@@ -278,6 +280,7 @@ function setRemoteDrawing(dataUrl) {
   const image = new Image();
 
   image.onload = () => {
+    if (remoteDrawingDataUrl !== dataUrl) return;
     hiddenContext.clearRect(0, 0, hiddenCanvas.width, hiddenCanvas.height);
     hiddenContext.drawImage(image, 0, 0, hiddenCanvas.width, hiddenCanvas.height);
     renderCanvasView();
@@ -348,8 +351,9 @@ function hideCursor() {
   renderCanvasView();
 }
 
-function setDrawingToolsAvailable(isAvailable) {
+function setDrawingToolsAvailable(isAvailable, showGrid = isAvailable) {
   canUseDrawingTools = isAvailable;
+  showArtistGrid = showGrid;
   cursorPoint = null;
   canvas.style.cursor = isAvailable ? "none" : "default";
 
@@ -367,8 +371,10 @@ function setDrawingToolsAvailable(isAvailable) {
 
 resizeHiddenCanvas();
 prepareRound();
+new ResizeObserver(renderCanvasView).observe(canvas);
 window.BlindfoldBrushDrawing = {
   setArtistMode: setDrawingToolsAvailable,
+  getDrawingDataUrl: () => hiddenCanvas.toDataURL("image/png"),
   prepareRound,
   resetCanvas: startRound,
   revealDrawing,
