@@ -307,8 +307,10 @@ input[type="range"] {
   position: fixed;
   inset: 0;
   z-index: 20;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 24px;
   background: rgba(24, 36, 58, 0.68);
   backdrop-filter: blur(3px);
@@ -334,10 +336,10 @@ input[type="range"] {
 }
 
 .round-results-card {
-  width: min(520px, 100%);
-  max-height: min(80vh, 620px);
-  overflow-y: auto;
-  padding: 28px 32px;
+  width: min(580px, 100%);
+  flex: none;
+  margin: auto;
+  padding: 20px 24px;
   border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: 18px;
   background: rgba(248, 251, 255, 0.96);
@@ -377,16 +379,21 @@ input[type="range"] {
   gap: 16px;
   padding: 8px 12px;
   border-radius: 8px;
-  background: #edf3ff;
-  font-size: 16px;
+  background: #fff;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .round-results-list li strong {
+  flex-shrink: 0;
   color: var(--green-dark);
 }
 
 .round-results-empty {
   justify-content: center;
+  font-size: 16px;
+  font-weight: 400;
   color: var(--muted);
 }
 
@@ -829,6 +836,11 @@ canvas {
 
 .chat-panel {
   gap: 12px;
+  background: #f8faff;
+}
+
+.chat-panel .eyebrow {
+  color: #35558e;
 }
 
 .chat-messages {
@@ -848,7 +860,7 @@ canvas {
   margin: 0;
   padding: 9px 11px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #eef7ff, #f0fdf4);
+  background: #eff4fd;
   color: var(--ink);
   font-size: 16px;
   line-height: 1.45;
@@ -860,17 +872,23 @@ canvas {
   display: inline;
   margin: 0;
   font-size: 0.9em;
-  color: var(--green-dark);
+  color: #294a85;
 }
 
 .system-message {
-  border: 1px solid rgba(130, 144, 166, 0.35);
-  background: linear-gradient(135deg, #f3f6ff, #f5f8fb);
-  color: #62748f;
+  border: 1px solid #c4e2d3;
+  background: #ecf8f2;
+  color: #225e4c;
   font-size: 14px;
   font-weight: 600;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+.chat-timeout-message {
+  border-color: #ead8ae;
+  background: #fff6e2;
+  color: #775019;
 }
 
 .chat-form {
@@ -933,7 +951,80 @@ canvas {
   }
 }
 
-@media (max-width: 700px) {
+.round-length-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.round-length-fieldset legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.round-length-options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.round-length-options button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font-size: 14px;
+  box-shadow: none;
+}
+
+.round-length-options button:hover:not(:disabled) {
+  border-color: var(--blue-dark);
+  background: var(--blue-dark);
+  color: white;
+}
+
+.chat-round-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  color: #53627a;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.chat-round-divider:empty {
+  gap: 0;
+}
+
+.chat-round-divider::before,
+.chat-round-divider::after {
+  flex: 1;
+  border-top: 1px solid #aeb8c8;
+  content: "";
+}
+
+.round-results-drawing {
+  aspect-ratio: 900 / 560;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+
+.round-results-drawing img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: inherit;
+}
+
+@media (max-width: 700px), (max-width: 950px) and (pointer: coarse) {
   html,
   body {
     height: auto;
@@ -941,16 +1032,17 @@ canvas {
   }
 
   .app {
+    width: calc(100% - 16px);
     height: auto;
-    min-height: 100vh;
-    width: min(100% - 24px, 1180px);
-    padding: 10px 0 32px;
+    min-height: 100dvh;
+    overflow: visible;
+    padding-bottom: 16px;
   }
 
   .main-menu,
   .room-lobby,
-  .gameplay-layout {
-    grid-template-columns: 1fr;
+  .button-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .main-menu {
@@ -964,56 +1056,141 @@ canvas {
     border-left: 0;
   }
 
-  .game-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-    padding: 10px 12px;
-  }
-
-  .game-header-actions {
-    align-items: stretch;
-    flex-direction: column;
-    width: 100%;
-  }
-
   h1 {
     font-size: 30px;
   }
 
-  .room-code-badge,
-  .round-status {
-    width: 100%;
-    justify-content: space-between;
+  .game-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 8px;
+    flex-direction: row;
   }
 
-  .panel,
+  .game-header > div:first-child {
+    display: none;
+  }
+
+  .game-header-actions {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    width: 100%;
+    gap: 6px;
+  }
+
+  .game-header-actions > * {
+    width: auto;
+    min-width: 0;
+  }
+
+  .room-code-badge {
+    flex: 1;
+    gap: 4px;
+  }
+
+  .room-code-badge span {
+    display: none;
+  }
+
+  .gameplay-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "drawing" "chat" "leaderboard";
+    gap: 8px;
+  }
+
   .drawing-panel {
-    min-height: auto;
+    grid-area: drawing;
+    grid-template-rows: auto auto auto;
+    padding: 8px;
+  }
+
+  .canvas-stage {
+    height: auto;
+    aspect-ratio: 900 / 560;
+  }
+
+  .prompt-card {
+    height: auto;
+    min-height: 0;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .prompt-options {
+    flex-wrap: wrap;
   }
 
   .toolbar {
     height: auto;
-    min-height: 160px;
+    min-height: 0;
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+
+  .toolbar:has(.controls[hidden]) {
+    display: none;
   }
 
   .controls {
     display: flex;
-    justify-content: flex-start;
-    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .color-palette {
+    flex: 0 0 100%;
     flex-wrap: wrap;
   }
 
-  .prompt-card {
-    align-items: flex-start;
-    flex-direction: column;
+  .color-swatch {
+    min-width: 28px;
+    min-height: 28px;
   }
 
-  input[type="range"] {
-    width: min(190px, 100%);
+  .tool-group {
+    gap: 4px;
   }
 
-  .button-row {
-    grid-template-columns: 1fr;
+  #brushSize {
+    flex: 1;
+    min-width: 50px;
+  }
+
+  .chat-panel {
+    grid-area: chat;
+    gap: 6px;
+  }
+
+  .chat-panel .panel-heading {
+    display: none;
+  }
+
+  .chat-messages {
+    min-height: 76px;
+    max-height: 128px;
+    overscroll-behavior: contain;
+  }
+
+  .chat-input-row input {
+    font-size: 16px;
+  }
+
+  .chat-input-row > * {
+    min-height: 44px;
+  }
+
+  .leaderboard-panel {
+    grid-area: leaderboard;
+  }
+
+  .round-results-overlay {
+    padding: 12px;
+  }
+
+  .round-results-card {
+    padding: 16px;
   }
 }

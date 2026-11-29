@@ -9,10 +9,10 @@ function clampScore(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
 
-function calculateGuessPoints(secondsRemaining) {
+function calculateGuessPoints(secondsRemaining, roundSeconds = SCORING_SETTINGS.roundSeconds) {
   const numericSeconds = Number.isFinite(secondsRemaining) ? secondsRemaining : 0;
-  const safeSecondsRemaining = clampScore(numericSeconds, 0, SCORING_SETTINGS.roundSeconds);
-  const speedPercent = safeSecondsRemaining / SCORING_SETTINGS.roundSeconds;
+  const safeSecondsRemaining = clampScore(numericSeconds, 0, roundSeconds);
+  const speedPercent = safeSecondsRemaining / roundSeconds;
   const pointRange = SCORING_SETTINGS.maxGuessPoints - SCORING_SETTINGS.minGuessPoints;
 
   return Math.round(SCORING_SETTINGS.minGuessPoints + pointRange * speedPercent);

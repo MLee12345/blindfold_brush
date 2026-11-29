@@ -1,4 +1,6 @@
 const ROOM_CODE_LENGTH = 4;
+const ROUND_LENGTH_OPTIONS = [15, 30, 45, 60, 90];
+const DEFAULT_ROUND_LENGTH = 30;
 const MAX_ACTIVE_PLAYERS = 6;
 const MIN_ACTIVE_PLAYERS = 2;
 const ROOM_STORAGE_PREFIX = "blindfold-brush-room:";
@@ -92,12 +94,13 @@ function createPlayerRecord(player, { isHost = false, isSpectator = false } = {}
   };
 }
 
-function createRoom(hostPlayer, existingCodes = []) {
+function createRoom(hostPlayer, existingCodes = [], roundLengthSeconds = DEFAULT_ROUND_LENGTH) {
   const code = createRoomCode(existingCodes);
   const host = createPlayerRecord(hostPlayer, { isHost: true });
 
   return {
     code,
+    roundLengthSeconds: ROUND_LENGTH_OPTIONS.includes(roundLengthSeconds) ? roundLengthSeconds : DEFAULT_ROUND_LENGTH,
     phase: ROOM_PHASES.inGame,
     hostId: host.id,
     players: [host],
@@ -266,9 +269,9 @@ class BlindfoldBrushRoomManager {
   }
 
   // Creates a room with a code nobody else is using.
-  async create(hostPlayer) {
+  async create(hostPlayer, roundLengthSeconds) {
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      const room = createRoom(hostPlayer);
+      const room = createRoom(hostPlayer, [], roundLengthSeconds);
       const wasSaved = await this.network.saveNewRoom(room);
 
       if (wasSaved) {
@@ -312,7 +315,59 @@ class BlindfoldBrushRoomManager {
     return updatedRoom;
   }
 
-  async recordCorrectGuess(roomCode, { playerId, playerName, guessPoints, artistPoints }) {
+  async startRound(roomCode, artistId, prompt) {
+    return this.network.changeRoom(roomCode, (room) => {
+      if (!room) return undefined;
+      if ((room.currentArtistId || room.hostId) !== artistId || room.selectedPrompt ||
+        room.resultsEndsAt || !Object.values(room.promptOptions || {}).includes(prompt)) {
+        return room;
+      }
+
+      const now = Date.now();
+      const messages = Object.values(room.messages || {});
+      if (messages[messages.length - 1]?.type === "round-divider") messages.pop();
+      messages.push({ id: `round-started-${now}`, type: "round-divider", createdAt: now });
+      return {
+        ...room,
+        selectedPrompt: prompt,
+        promptOptions: [],
+        promptHistory: [...new Set([...Object.values(room.promptHistory || {}), prompt])],
+        roundStartedAt: now,
+        chatRoundStartedAt: now,
+        messages: messages.slice(-100),
+        roundEndsAt: now + (room.roundLengthSeconds || DEFAULT_ROUND_LENGTH) * 1000,
+        allGuessedEndsAt: null,
+        correctGuessers: [],
+        drawingDataUrl: null,
+        roundPoints: [],
+        updatedAt: now,
+      };
+    });
+  }
+
+  async saveRoundDrawing(roomCode, roundStartedAt, artistId, drawingDataUrl) {
+    return this.network.changeRoom(roomCode, (room) => {
+      if (!room || room.roundStartedAt !== roundStartedAt || (room.currentArtistId || room.hostId) !== artistId) {
+        return room ?? undefined;
+      }
+
+      return { ...room, drawingDataUrl };
+    });
+  }
+
+  async appendMessage(roomCode, message) {
+    return this.network.changeRoom(roomCode, (room) => {
+      if (!room) return undefined;
+
+      return {
+        ...room,
+        messages: [...Object.values(room.messages || {}), message].slice(-100),
+        updatedAt: Date.now(),
+      };
+    });
+  }
+
+  async recordCorrectGuess(roomCode, { playerId, playerName, guessPoints, artistPoints, roundStartedAt, guessedAt }) {
     const code = normalizeRoomCode(roomCode);
     const updatedRoom = await this.network.changeRoom(code, (currentRoom) => {
       if (!currentRoom) {
@@ -323,7 +378,11 @@ class BlindfoldBrushRoomManager {
         ? currentRoom.correctGuessers
         : Object.values(currentRoom.correctGuessers || {});
 
-      if (correctGuessers.includes(playerId)) {
+      const artistId = currentRoom.currentArtistId || currentRoom.hostId;
+      const eligibleGuessers = currentRoom.players.filter((player) => player.isActive && player.id !== artistId);
+      if (!currentRoom.selectedPrompt || currentRoom.roundStartedAt !== roundStartedAt ||
+        guessedAt >= currentRoom.roundEndsAt || currentRoom.allGuessedEndsAt ||
+        !eligibleGuessers.some((player) => player.id === playerId) || correctGuessers.includes(playerId)) {
         return currentRoom;
       }
 
@@ -332,7 +391,6 @@ class BlindfoldBrushRoomManager {
         : Object.values(currentRoom.roundPoints || {}).map((entry) => ({ ...entry }));
       const safeGuessPoints = Math.max(0, Math.round(Number(guessPoints) || 0));
       const safeArtistPoints = Math.max(0, Math.round(Number(artistPoints) || 0));
-      const artistId = currentRoom.currentArtistId || currentRoom.hostId;
       const artist = (currentRoom.players || []).find((player) => player.id === artistId);
 
       const guesserRoundPoints = roundPoints.find((entry) => entry.playerId === playerId);
@@ -353,10 +411,13 @@ class BlindfoldBrushRoomManager {
         }
       }
 
+      const nextGuessers = [...correctGuessers, playerId];
+      const everyoneGuessed = eligibleGuessers.every((player) => nextGuessers.includes(player.id));
       return {
         ...currentRoom,
         roundPoints,
-        correctGuessers: [...correctGuessers, playerId],
+        correctGuessers: nextGuessers,
+        allGuessedEndsAt: everyoneGuessed ? guessedAt + 2000 : null,
         messages: [
           ...(Array.isArray(currentRoom.messages) ? currentRoom.messages : Object.values(currentRoom.messages || {})),
           {
@@ -377,7 +438,7 @@ class BlindfoldBrushRoomManager {
     return updatedRoom;
   }
 
-  async finalizeRound(roomCode, resultsLengthSeconds) {
+  async finalizeRound(roomCode, resultsLengthSeconds, expectedRoundStartedAt) {
     const code = normalizeRoomCode(roomCode);
     const duration = Math.max(1, Math.round(Number(resultsLengthSeconds) || 1));
     const updatedRoom = await this.network.changeRoom(code, (currentRoom) => {
@@ -385,7 +446,10 @@ class BlindfoldBrushRoomManager {
         return undefined;
       }
 
-      if (currentRoom.roundResult && currentRoom.resultsEndsAt) {
+      const now = Date.now();
+      const deadline = currentRoom.allGuessedEndsAt || currentRoom.roundEndsAt;
+      if (!currentRoom.selectedPrompt || currentRoom.roundStartedAt !== expectedRoundStartedAt ||
+        !deadline || now < deadline) {
         return currentRoom;
       }
 
@@ -405,9 +469,25 @@ class BlindfoldBrushRoomManager {
       const players = getActivePlayers(currentRoom);
       const currentArtistId = currentRoom.currentArtistId || currentRoom.hostId;
       const currentArtistIndex = players.findIndex((player) => player.id === currentArtistId);
+      const everyoneGuessed = Boolean(currentRoom.allGuessedEndsAt);
       const nextArtist = players.length
         ? players[(currentArtistIndex < 0 ? 0 : currentArtistIndex + 1) % players.length]
         : null;
+
+      const messages = Object.values(currentRoom.messages || {});
+      if (!everyoneGuessed) {
+        messages.push({
+          id: `round-ended-${expectedRoundStartedAt}`,
+          type: "system",
+          text: "Time is up!",
+          createdAt: now,
+        });
+      }
+      messages.push({
+        id: `round-end-divider-${expectedRoundStartedAt}`,
+        type: "round-divider",
+        createdAt: now,
+      });
 
       return {
         ...currentRoom,
@@ -420,9 +500,14 @@ class BlindfoldBrushRoomManager {
         correctGuessers: [],
         drawingDataUrl: null,
         roundPoints: finalizedPoints,
-        resultsEndsAt: Date.now() + duration * 1000,
+        allGuessedEndsAt: null,
+        resultsEndsAt: now + duration * 1000,
+        messages: messages.slice(-100),
         roundResult: {
           prompt: currentRoom.selectedPrompt,
+          artistId: currentArtistId,
+          drawingDataUrl: currentRoom.drawingDataUrl || null,
+          reason: everyoneGuessed ? "all-guessed" : "time-expired",
           points: finalizedPoints,
         },
         updatedAt: Date.now(),
@@ -512,6 +597,8 @@ class BlindfoldBrushRoomManager {
 
 window.BlindfoldBrushRooms = {
   ROOM_CODE_LENGTH,
+  ROUND_LENGTH_OPTIONS,
+  DEFAULT_ROUND_LENGTH,
   MAX_ACTIVE_PLAYERS,
   MIN_ACTIVE_PLAYERS,
   ROOM_STORAGE_PREFIX,
